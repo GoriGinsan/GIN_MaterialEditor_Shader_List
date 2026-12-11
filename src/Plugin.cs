@@ -17,6 +17,9 @@
 // - The selected index is recalculated after reordering without raising
 //   onValueChanged, so nothing is applied to any material by this plugin.
 // - Nothing is saved to cards or scenes; the lists live in this plugin's config.
+//
+// It also keeps three parameter copy slots for MaterialEditor's material rows
+// (right-click Copy Edits / Copy Material / Paste Edits); see CopySlots.cs.
 using System;
 using System.Collections;
 using System.Collections.Generic;
@@ -31,7 +34,7 @@ using UnityEngine.UI;
 
 [assembly: AssemblyTitle(GIN.MaterialEditorShaderList.ShaderListPlugin.PluginName)]
 [assembly: AssemblyProduct(GIN.MaterialEditorShaderList.ShaderListPlugin.PluginName)]
-[assembly: AssemblyDescription("Hide or favorite shaders in MaterialEditor's shader dropdown (KK / KKS)")]
+[assembly: AssemblyDescription("Hide or favorite shaders in MaterialEditor's shader dropdown, and copy material parameters without textures to three slots (KK / KKS)")]
 [assembly: AssemblyVersion(GIN.MaterialEditorShaderList.ShaderListPlugin.Version)]
 [assembly: AssemblyFileVersion(GIN.MaterialEditorShaderList.ShaderListPlugin.Version)]
 
@@ -42,7 +45,7 @@ namespace GIN.MaterialEditorShaderList
     {
         public const string GUID = "local.kkworkshop.0a52b20541f5.gin-me-shader-list";
         public const string PluginName = "GIN MaterialEditor Shader List";
-        public const string Version = "1.0.0";
+        public const string Version = "1.1.0";
 
         internal const string DropdownName = "ShaderDropdown";
         internal const string ResetOption = "Reset";
@@ -54,6 +57,7 @@ namespace GIN.MaterialEditorShaderList
         private static ConfigEntry<bool> _enabled;
         private static ConfigEntry<string> _hidden;
         private static ConfigEntry<string> _favorites;
+        private static ConfigEntry<bool> _copySlots;
 
         private static readonly HashSet<string> HiddenSet = new HashSet<string>();
         private static readonly HashSet<string> FavoriteSet = new HashSet<string>();
@@ -86,9 +90,19 @@ namespace GIN.MaterialEditorShaderList
             _favorites.SettingChanged += delegate { ReadList(_favorites.Value, FavoriteSet); };
             _hidden.SettingChanged += delegate { ReadList(_hidden.Value, HiddenSet); };
 
+            _copySlots = Config.Bind("General", "Copy slots", true,
+                "Right-click Copy Edits or Copy Material on a material in MaterialEditor to keep its edits in one of 3 slots, and right-click Paste Edits to paste a slot. " +
+                "The same as MaterialEditor's Copy Edits / Paste Edits, except that textures (image, offset and scale) are left out. Slots are kept until the game is closed.");
+
             if (ValueField == null)
                 Logger.LogWarning("Dropdown.m_Value not found; the shader dropdown is left as it is.");
             Harmony.CreateAndPatchAll(typeof(Hooks), GUID);
+        }
+
+        // MaterialEditor is looked up after every plugin has been loaded, whatever the load order.
+        private void Start()
+        {
+            CopySlots.Setup(_copySlots, new Harmony(GUID + ".copyslots"));
         }
 
         private static void ReadList(string value, HashSet<string> set)
@@ -295,10 +309,6 @@ namespace GIN.MaterialEditorShaderList
         private const string Cross = "× ";
         private static readonly Color HiddenTint = new Color(1f, 1f, 1f, 0.4f);
 
-        // Menu language: null follows Windows (Japanese or English). Set only by
-        // the verification harness, to take screenshots in both languages.
-        internal static bool? LanguageOverride = null;
-
         private Dropdown _dropdown;
         private GameObject _menu;
         private readonly Dictionary<Text, Color> _labelColors = new Dictionary<Text, Color>();
@@ -359,91 +369,33 @@ namespace GIN.MaterialEditorShaderList
         public void OpenMenu(ShaderItemClick click, PointerEventData eventData)
         {
             CloseMenu();
-            _menu = new GameObject("GIN Shader List Menu", typeof(RectTransform));
+            _menu = PopupMenu.Panel("GIN Shader List Menu", transform);
             RectTransform rect = (RectTransform)_menu.transform;
-            rect.SetParent(transform, false);
-            rect.SetAsLastSibling();
-
-            Image background = _menu.AddComponent<Image>();
-            background.color = new Color(0.1f, 0.1f, 0.12f, 0.97f);
-            VerticalLayoutGroup layout = _menu.AddComponent<VerticalLayoutGroup>();
-            layout.padding = new RectOffset(4, 4, 4, 4);
-            layout.spacing = 2f;
-            layout.childForceExpandWidth = true;
-            layout.childForceExpandHeight = false;
-            layout.childControlWidth = true;
-            layout.childControlHeight = true;
-            ContentSizeFitter fitter = _menu.AddComponent<ContentSizeFitter>();
-            fitter.horizontalFit = ContentSizeFitter.FitMode.PreferredSize;
-            fitter.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
 
             Text style = click.Label;
-            bool japanese = LanguageOverride.HasValue ? LanguageOverride.Value : Application.systemLanguage == SystemLanguage.Japanese;
             string shader = click.Shader;
             if (!click.IsReset)
             {
-                AddLine(style, shader, null, new Color(0.75f, 0.75f, 0.75f, 1f));
+                AddLine(style, shader, null, PopupMenu.TitleColor);
                 bool favorite = ShaderListPlugin.IsFavorite(shader);
-                AddLine(style, favorite ? (japanese ? "お気に入りから外す" : "Remove from favorites") : (japanese ? "お気に入りに追加" : "Add to favorites"),
+                AddLine(style, favorite ? "Remove from favorites" : "Add to favorites",
                     delegate { ShaderListPlugin.SetFavorite(shader, !favorite); Mark(click); CloseMenu(); }, Color.white);
                 bool hidden = ShaderListPlugin.IsHidden(shader);
-                AddLine(style, hidden ? (japanese ? "隠すのをやめる" : "Unhide") : (japanese ? "一覧から隠す" : "Hide from this list"),
+                AddLine(style, hidden ? "Unhide" : "Hide from this list",
                     delegate { ShaderListPlugin.SetHidden(shader, !hidden); Mark(click); CloseMenu(); }, Color.white);
             }
             string show;
-            if (ShaderListPlugin.ShowingHidden) show = japanese ? "隠したシェーダーを再び隠す" : "Stop showing hidden shaders";
-            else show = (japanese ? "隠したシェーダーを表示（" : "Show hidden shaders (") + ShaderListPlugin.HiddenCount + (japanese ? "）" : ")");
+            if (ShaderListPlugin.ShowingHidden) show = "Stop showing hidden shaders";
+            else show = "Show hidden shaders (" + ShaderListPlugin.HiddenCount + ")";
             Dropdown dropdown = _dropdown;
             AddLine(style, show, delegate { CloseMenu(); ShaderListPlugin.ToggleShowHidden(dropdown); }, Color.white);
 
-            // Open at the pointer, growing away from the nearest screen edges.
-            Vector2 local;
-            RectTransform parent = (RectTransform)transform;
-            RectTransformUtility.ScreenPointToLocalPointInRectangle(parent, eventData.position, eventData.pressEventCamera, out local);
-            rect.anchorMin = rect.anchorMax = parent.pivot;
-            rect.pivot = new Vector2(eventData.position.x > Screen.width * 0.6f ? 1f : 0f, eventData.position.y < Screen.height * 0.4f ? 0f : 1f);
-            rect.anchoredPosition = local;
+            PopupMenu.Place(rect, (RectTransform)transform, eventData.position, eventData.pressEventCamera);
         }
 
         private void AddLine(Text style, string text, UnityEngine.Events.UnityAction action, Color color)
         {
-            GameObject line = new GameObject(action == null ? "Title" : "Button", typeof(RectTransform));
-            line.transform.SetParent(_menu.transform, false);
-            LayoutElement element = line.AddComponent<LayoutElement>();
-            float height = style != null ? Mathf.Max(20f, style.fontSize + 8f) : 22f;
-            element.minHeight = height;
-            element.preferredHeight = height;
-            element.minWidth = 200f;
-            if (action != null)
-            {
-                Image image = line.AddComponent<Image>();
-                image.color = new Color(0.22f, 0.22f, 0.26f, 1f);
-                Button button = line.AddComponent<Button>();
-                button.targetGraphic = image;
-                button.onClick.AddListener(action);
-            }
-
-            GameObject label = new GameObject("Text", typeof(RectTransform));
-            label.transform.SetParent(line.transform, false);
-            RectTransform labelRect = (RectTransform)label.transform;
-            labelRect.anchorMin = Vector2.zero;
-            labelRect.anchorMax = Vector2.one;
-            labelRect.offsetMin = new Vector2(6f, 0f);
-            labelRect.offsetMax = new Vector2(-6f, 0f);
-            Text t = label.AddComponent<Text>();
-            if (style != null)
-            {
-                t.font = style.font;
-                t.fontSize = style.fontSize;
-            }
-            else t.font = Resources.GetBuiltinResource<Font>("Arial.ttf");
-            t.alignment = TextAnchor.MiddleLeft;
-            t.horizontalOverflow = HorizontalWrapMode.Overflow;
-            t.color = color;
-            t.raycastTarget = false;
-            t.text = text;
-            // The menu is as wide as its longest line.
-            element.preferredWidth = Mathf.Max(200f, t.preferredWidth + 16f);
+            PopupMenu.AddLine(_menu, style, text, action, color);
         }
 
         public void CloseMenu()

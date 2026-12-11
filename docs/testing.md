@@ -1,5 +1,29 @@
 # Tested scope
 
+## 1.1.0: copy slots
+
+Version 1.1.0 was checked in the game with its DLL in the same way: a test plugin made MaterialEditor edits through MaterialEditor's own API, then right- and left-clicked MaterialEditor's **Copy Edits**, **Copy Material** and **Paste Edits** buttons and the slot menu with pointer events, and read the result back from MaterialEditor and from the material.
+
+| Game | Where | MaterialEditor | BepInEx | Checks |
+| --- | --- | --- | --- | --- |
+| KK | CharaStudio: body to body of two Studio characters, and between two Studio items | 3.12 | 5.4.23 | 105 passed, 0 failed |
+| KK | CharaStudio: the 1.0.0 shader list checks again (menus now English only) | 3.12 | 5.4.23 | 171 passed, 0 failed |
+| KK | Main game character maker: shader list checks, then the slots from the body to the face | 3.12 | 5.4.23 | 165 passed, 0 failed |
+| KKS | CharaStudio: shader list checks, then the slots between two characters and two items | 3.1.17 | 5.4.19 | 262 passed, 0 failed |
+
+Checked for the slots:
+
+- Right-click **Copy Edits** and right-click **Copy Material** open the slot menu, with the material's name, the number of values and the number of texture edits left out. **Copy Material**'s own action (a material copy) does not run.
+- A slot keeps the material's float and color edits with their values, and no texture entry.
+- Right-click **Paste Edits**, also while MaterialEditor has it disabled (empty clipboard): filled slots are offered, empty ones listed as empty. Pasting sets the float and the color on the other material, in MaterialEditor's data and on the material, and makes no texture edit: the other material's MainTex image, offset and scale stay as they were.
+- MaterialEditor's own clipboard is the same before and after a slot copy or paste, empty or filled; MaterialEditor's own Copy Edits / Paste Edits (left click) still copy and paste the texture edits.
+- A material without edits: the menu says so and offers no slot. A filled slot is shown as replaced. A click outside the menu closes it.
+- The slots are kept from one character to another and from characters to items.
+- The menus (the slot menus and the shader list menu) are in English with Windows in Japanese; **Copy slots** off: no menu; on again: the menu is back.
+- No warning or error from the plugin in the BepInEx log.
+
+## 1.0.0: shader list
+
 Release 1.0.0 was checked in the game with the release DLL, driven by a test plugin through real pointer events on MaterialEditor's own UI (right- and left-clicks on the list entries and menu buttons). Each run started from an empty plugin config unless noted.
 
 | Game | Where | MaterialEditor | BepInEx | Checks |
@@ -29,6 +53,7 @@ Shaders registered by a mod (15 of them) were used as the ones to hide; Material
 
 ## Not tested
 
-- MaterialEditor versions other than 3.12 (KK) and 3.1.17 (KKS). The current MaterialEditor source builds the shader dropdown the same way (name `ShaderDropdown`, first entry `Reset`, shader chosen by the entry's name).
+- MaterialEditor versions other than 3.12 (KK) and 3.1.17 (KKS). The current MaterialEditor source builds the shader dropdown the same way (name `ShaderDropdown`, first entry `Reset`, shader chosen by the entry's name). The copy slots also rely on MaterialEditor's `ListEntry.SetItem`, its row button fields and `MaterialEditorPluginBase.CopyData`; without them the slots are not offered.
+- Copy slots on clothes, hair and accessories (only bodies, a face and Studio items were checked; MaterialEditor's Copy Edits / Paste Edits work the same way for them), and on a Projector material.
 - KKS main game character maker, Koikatsu Party, VR.
 - Other plugins that change MaterialEditor's dropdowns.

@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.1.0 (2026-12-12)
+
+- **Parameter copy slots**: right-click **Copy Edits** (or **Copy Material**) on a material in MaterialEditor to keep its edits in one of three slots, and right-click **Paste Edits** to paste a slot onto another material, of the same or another character or item. Like MaterialEditor's Copy Edits / Paste Edits, but texture edits (image, offset, scale) are left out; shader, render queue, colors, values and keywords are copied. MaterialEditor's own clipboard is not changed. Slots last until the game is closed.
+- New setting **Copy slots** (General, on by default).
+- The menus are now always in English (1.0.0 showed Japanese menus when Windows was Japanese).
+
 ## 1.0.0 (2026-12-06)
 
 First release.

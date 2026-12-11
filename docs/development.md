@@ -1,6 +1,6 @@
 # Development
 
-One source file, `src/Plugin.cs`, builds one DLL for both Koikatsu (KK) and Koikatsu Sunshine (KKS).
+The files in `src/` (`Plugin.cs`, `CopySlots.cs`, `PopupMenu.cs`) build one DLL for both Koikatsu (KK) and Koikatsu Sunshine (KKS).
 
 | | |
 | --- | --- |
@@ -41,6 +41,14 @@ Game and third-party assemblies are referenced from your game folder and are not
 - While a list is open, its options are never changed (the items' indices must not move).
 - A postfix adds a small component to the open list: it marks favorites (★) and hidden shaders (×, greyed) on the shown labels only, and opens the right-click menu. Unity's `Toggle` ignores the right button, so a right-click never selects an entry.
 - The lists are the plugin's BepInEx config entries. Nothing is written to cards or scenes.
+
+Copy slots (`CopySlots.cs`):
+
+- After every plugin has loaded, MaterialEditor's assembly is found through its plugin GUID, and `MaterialEditorAPI.ListEntry.SetItem` gets a Harmony postfix, looked up by name. The postfix adds a right-click handler to the row's `MaterialCopyButton` (Copy Edits), `MaterialCopyRemove` (Copy Material) and `MaterialPasteButton` (Paste Edits). MaterialEditor reuses its row objects, so each button gets the handler once and reads the row's current state at the click. The handler also receives clicks while MaterialEditor has disabled Paste Edits.
+- Copy: the handler saves the lists of `MaterialEditorPluginBase.CopyData`, invokes the row's Copy Edits `onClick`, takes copies of every list MaterialEditor filled except the texture list, and puts the saved lists back. Paste: it saves the lists, fills `CopyData` with the slot (an empty texture list), invokes the row's Paste Edits `onClick`, and puts the saved lists back. MaterialEditor does the copying and the applying (including the refresh of its list and the saving to cards and scenes).
+- `CopyData`'s lists are found by type (every public `IList` field), so lists MaterialEditor adds later are carried too; the one whose name contains `Texture` is left out.
+- The menu sits on MaterialEditor's root canvas over a clear layer, so a click outside it only closes it. The paste runs only if the row still shows the material it showed at the right-click.
+- If MaterialEditor or one of these members is missing, the slots are not offered. The slots are kept in memory only.
 
 ## Identity
 

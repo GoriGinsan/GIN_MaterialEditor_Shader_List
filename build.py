@@ -62,7 +62,7 @@ def main():
     (out / "bin").mkdir(parents=True, exist_ok=True)
     dll = out / "bin" / (NAME + ".dll")
     command = [args.compiler, "/nologo", "/utf8output", "/target:library", "/optimize+", "/codepage:65001", "/out:" + str(dll)]
-    command += ["/reference:" + str(path) for path in references] + [str(root / "src" / "Plugin.cs")]
+    command += ["/reference:" + str(path) for path in references] + [str(path) for path in sorted((root / "src").glob("*.cs"))]
     result = subprocess.run(command, capture_output=True, text=True, encoding="utf-8", errors="replace")
     log = (result.stdout + result.stderr).strip()
     if log:
