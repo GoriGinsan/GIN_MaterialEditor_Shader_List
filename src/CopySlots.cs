@@ -4,14 +4,16 @@
 // one of three slots; right-click "Paste Edits" on any material, of the same or
 // another character or item, to paste a slot. It is MaterialEditor's own
 // Copy Edits / Paste Edits with one difference: texture edits (the image, offset
-// and scale of MainTex and every other texture property) are left out. Shader,
-// render queue, colors, floats and keywords are copied.
+// and scale of MainTex and every other texture property, and cubemaps) are left
+// out. Shader, render queue, colors, floats, keywords and vectors are copied.
 //
 // How, without a reference to MaterialEditor:
 // - The buttons are found when MaterialEditor binds a row: a postfix on
-//   MaterialEditorAPI.ListEntry.SetItem, looked up by name after every plugin has
-//   loaded. When MaterialEditor or any of these members is missing, the slots are
-//   not offered and nothing else changes.
+//   MaterialEditorAPI.ListEntry.SetItem (MaterialEditor up to 4.x) or
+//   MaterialEditorAPI.RowBinder.Bind (MaterialEditor 5), looked up by name after
+//   every plugin has loaded. When MaterialEditor or any of these members is
+//   missing, the slots are not offered and nothing else changes.
+// - MaterialEditor 5 calls the buttons "Copy", "Paste" and "Duplicate".
 // - Copy: press the row's own Copy Edits (its onClick), take what MaterialEditor
 //   put in MaterialEditorPluginBase.CopyData, then put MaterialEditor's clipboard
 //   back as it was. Paste: put the slot in CopyData with an empty texture list,
@@ -52,17 +54,79 @@ namespace GIN.MaterialEditorShaderList
         internal static readonly Slot[] Slots = new Slot[Count];
 
         private static ConfigEntry<bool> _enabled;
-        private static FieldInfo _copyData;          // MaterialEditorPluginBase.CopyData (static)
-        private static FieldInfo _copyButton;        // ListEntry.MaterialCopyButton  ("Copy Edits")
-        private static FieldInfo _pasteButton;       // ListEntry.MaterialPasteButton ("Paste Edits")
-        private static FieldInfo _copyMaterialButton;// ListEntry.MaterialCopyRemove  ("Copy Material" / "Remove Material")
-        private static FieldInfo _materialText;      // ListEntry.MaterialText (optional)
-        private static FieldInfo _currentItem;       // ListEntry._currentItem (optional)
-        private static Type _entryType;              // MaterialEditorAPI.ListEntry
+        private static FieldInfo _copyData; // MaterialEditorPluginBase.CopyData (static)
+        private static RowLayout _rows;
         private static bool _ready;
         private static bool _warned;
 
         internal static bool Ready { get { return _ready && _enabled != null && _enabled.Value; } }
+
+        // Where a MaterialEditor row keeps its material controls.
+        private class RowLayout
+        {
+            public Type Row;                 // the component on each row
+            public MethodInfo Bind;          // shows an item in the row
+            public MemberInfo CurrentItem;   // the item shown (optional)
+            public MemberInfo[] Controls;    // from the row to the object holding the members below
+            public MemberInfo CopyEdits;     // Button
+            public MemberInfo PasteEdits;    // Button
+            public MemberInfo CopyMaterial;  // Button, "Copy Material" / "Remove Material" (optional)
+            public MemberInfo Name;          // Text with the material's name (optional)
+
+            public bool Complete { get { return Bind != null && CopyEdits != null && PasteEdits != null; } }
+
+            public object Get(object row, MemberInfo member)
+            {
+                object holder = row;
+                for (int i = 0; i < Controls.Length && holder != null; i++) holder = Read(holder, Controls[i]);
+                return holder != null ? Read(holder, member) : null;
+            }
+
+            public static object Read(object from, MemberInfo member)
+            {
+                FieldInfo field = member as FieldInfo;
+                if (field != null) return field.GetValue(from);
+                PropertyInfo property = member as PropertyInfo;
+                return property != null ? property.GetValue(from, null) : null;
+            }
+        }
+
+        // MaterialEditor up to 4.x: the row component holds the buttons itself.
+        private static RowLayout ListEntryLayout(Assembly me)
+        {
+            Type row = me.GetType("MaterialEditorAPI.ListEntry");
+            if (row == null) return null;
+            RowLayout layout = new RowLayout();
+            layout.Row = row;
+            layout.Bind = row.GetMethod("SetItem", Any);
+            layout.CurrentItem = row.GetField("_currentItem", Any);
+            layout.Controls = new MemberInfo[0];
+            layout.CopyEdits = row.GetField("MaterialCopyButton", Any);
+            layout.PasteEdits = row.GetField("MaterialPasteButton", Any);
+            layout.CopyMaterial = row.GetField("MaterialCopyRemove", Any);
+            layout.Name = row.GetField("MaterialText", Any);
+            return layout;
+        }
+
+        // MaterialEditor 5: RowBinder._controls.Material holds them.
+        private static RowLayout RowBinderLayout(Assembly me)
+        {
+            Type row = me.GetType("MaterialEditorAPI.RowBinder");
+            FieldInfo controls = row != null ? row.GetField("_controls", Any) : null;
+            PropertyInfo material = controls != null ? controls.FieldType.GetProperty("Material", Any) : null;
+            if (material == null) return null;
+            Type holder = material.PropertyType;
+            RowLayout layout = new RowLayout();
+            layout.Row = row;
+            layout.Bind = row.GetMethod("Bind", Any);
+            layout.CurrentItem = row.GetField("_currentModel", Any);
+            layout.Controls = new MemberInfo[] { controls, material };
+            layout.CopyEdits = holder.GetProperty("CopyEditsButton", Any);
+            layout.PasteEdits = holder.GetProperty("PasteEditsButton", Any);
+            layout.CopyMaterial = holder.GetProperty("CopyOrRemoveButton", Any);
+            layout.Name = holder.GetProperty("Name", Any);
+            return layout;
+        }
 
         internal static void Setup(ConfigEntry<bool> enabled, Harmony harmony)
         {
@@ -75,22 +139,15 @@ namespace GIN.MaterialEditorShaderList
                     ShaderListPlugin.Log.LogInfo("MaterialEditor not found; copy slots are off.");
                     return;
                 }
-                Type entry = me.GetType("MaterialEditorAPI.ListEntry");
                 Type pluginBase = me.GetType("MaterialEditorAPI.MaterialEditorPluginBase");
-                MethodInfo setItem = entry != null ? entry.GetMethod("SetItem", Any) : null;
                 _copyData = pluginBase != null ? pluginBase.GetField("CopyData", BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic) : null;
-                _copyButton = entry != null ? entry.GetField("MaterialCopyButton", Any) : null;
-                _pasteButton = entry != null ? entry.GetField("MaterialPasteButton", Any) : null;
-                _copyMaterialButton = entry != null ? entry.GetField("MaterialCopyRemove", Any) : null;
-                _materialText = entry != null ? entry.GetField("MaterialText", Any) : null;
-                _currentItem = entry != null ? entry.GetField("_currentItem", Any) : null;
-                _entryType = entry;
-                if (setItem == null || _copyData == null || _copyButton == null || _pasteButton == null)
+                _rows = ListEntryLayout(me) ?? RowBinderLayout(me);
+                if (_copyData == null || _rows == null || !_rows.Complete)
                 {
-                    ShaderListPlugin.Log.LogWarning("MaterialEditor's Copy Edits / Paste Edits not found in this version; copy slots are off.");
+                    ShaderListPlugin.Log.LogWarning("MaterialEditor's Copy Edits / Paste Edits not found in this version" + Version() + "; copy slots are off.");
                     return;
                 }
-                harmony.Patch(setItem, null, new HarmonyMethod(typeof(CopySlots).GetMethod("SetItemPostfix", Any)), null, null, null);
+                harmony.Patch(_rows.Bind, null, new HarmonyMethod(typeof(CopySlots).GetMethod("BindPostfix", Any)), null, null, null);
                 _ready = true;
             }
             catch (Exception e)
@@ -99,38 +156,48 @@ namespace GIN.MaterialEditorShaderList
             }
         }
 
+        private static string Version()
+        {
+            PluginInfo info;
+            return Chainloader.PluginInfos.TryGetValue(MaterialEditorGuid, out info) && info != null ? " (" + info.Metadata.Version + ")" : "";
+        }
+
         private static Assembly MaterialEditorAssembly()
         {
             PluginInfo info;
             if (Chainloader.PluginInfos.TryGetValue(MaterialEditorGuid, out info) && info != null && info.Instance != null)
                 return info.Instance.GetType().Assembly;
             foreach (Assembly assembly in AppDomain.CurrentDomain.GetAssemblies())
-                if (assembly.GetType("MaterialEditorAPI.ListEntry") != null) return assembly;
+                if (assembly.GetType("MaterialEditorAPI.ListEntry") != null || assembly.GetType("MaterialEditorAPI.RowBinder") != null) return assembly;
             return null;
         }
 
         // MaterialEditor reuses its row objects and makes new ones by copying a row, which copies
         // the handler but not its row reference; so the reference is set again at every bind.
-        private static void SetItemPostfix(object __instance)
+        private static void BindPostfix(object __instance)
         {
             try
             {
-                Attach(__instance, _copyButton, false);
-                Attach(__instance, _copyMaterialButton, false);
-                Attach(__instance, _pasteButton, true);
+                Attach(__instance, _rows.CopyEdits, false);
+                Attach(__instance, _rows.CopyMaterial, false);
+                Attach(__instance, _rows.PasteEdits, true);
             }
             catch (Exception e) { Warn(e); }
         }
 
-        private static void Attach(object entry, FieldInfo field, bool paste)
+        private static void Attach(object entry, MemberInfo member, bool paste)
         {
-            if (field == null) return;
-            Button button = field.GetValue(entry) as Button;
+            Button button = RowButton(entry, member);
             if (button == null) return;
             CopySlotButton handler = button.GetComponent<CopySlotButton>();
             if (handler == null) handler = button.gameObject.AddComponent<CopySlotButton>();
             handler.Entry = entry;
             handler.Paste = paste;
+        }
+
+        private static Button RowButton(object entry, MemberInfo member)
+        {
+            return member != null ? _rows.Get(entry, member) as Button : null;
         }
 
         internal static void Warn(Exception e)
@@ -142,19 +209,19 @@ namespace GIN.MaterialEditorShaderList
 
         private static string MaterialName(object entry)
         {
-            Text text = _materialText != null ? _materialText.GetValue(entry) as Text : null;
+            Text text = _rows.Name != null ? _rows.Get(entry, _rows.Name) as Text : null;
             return text != null && !string.IsNullOrEmpty(text.text) ? text.text : "?";
         }
 
         private static object CurrentItem(object entry)
         {
-            return _currentItem != null ? _currentItem.GetValue(entry) : null;
+            return _rows.CurrentItem != null ? RowLayout.Read(entry, _rows.CurrentItem) : null;
         }
 
         internal static void OpenMenu(CopySlotButton source, PointerEventData eventData)
         {
             if (!Ready) return;
-            if (source.Entry == null && _entryType != null) source.Entry = source.GetComponentInParent(_entryType);
+            if (source.Entry == null) source.Entry = source.GetComponentInParent(_rows.Row);
             if (source.Entry == null) return;
             if (source.Paste) PasteMenu(source, eventData);
             else CopyMenu(source, eventData);
@@ -164,7 +231,7 @@ namespace GIN.MaterialEditorShaderList
         private static void CopyMenu(CopySlotButton source, PointerEventData eventData)
         {
             object entry = source.Entry;
-            Button copy = _copyButton.GetValue(entry) as Button;
+            Button copy = RowButton(entry, _rows.CopyEdits);
             if (copy == null) return;
             Slot taken = Take(copy, MaterialName(entry));
 
@@ -198,7 +265,7 @@ namespace GIN.MaterialEditorShaderList
         private static void PasteMenu(CopySlotButton source, PointerEventData eventData)
         {
             object entry = source.Entry;
-            Button paste = _pasteButton.GetValue(entry) as Button;
+            Button paste = RowButton(entry, _rows.PasteEdits);
             if (paste == null) return;
             object item = CurrentItem(entry);
             string material = MaterialName(entry);
@@ -238,9 +305,11 @@ namespace GIN.MaterialEditorShaderList
             return count + (count == 1 ? " value" : " values");
         }
 
+        // Images: MaterialTexturePropertyList, and MaterialCubemapPropertyList in MaterialEditor 5.
         private static bool IsTexture(FieldInfo field)
         {
-            return field.Name.IndexOf("Texture", StringComparison.OrdinalIgnoreCase) >= 0;
+            return field.Name.IndexOf("Texture", StringComparison.OrdinalIgnoreCase) >= 0
+                || field.Name.IndexOf("Cubemap", StringComparison.OrdinalIgnoreCase) >= 0;
         }
 
         // Runs MaterialEditor's Copy Edits for the row and returns its result without textures;

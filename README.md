@@ -15,7 +15,7 @@ Tidy **MaterialEditor**'s shader dropdown: **right-click a shader** to make it a
 ## Requirements
 
 - [BepInEx 5](https://github.com/BepInEx/BepInEx/releases) (5.4.19 or newer).
-- **MaterialEditor** for your game: `KK_MaterialEditor` or `KKS_MaterialEditor` from [KK_Plugins releases](https://github.com/IllusionMods/KK_Plugins/releases) (usually already installed with HF Patch). Tested with MaterialEditor 3.12 (KK) and 3.1.17 (KKS).
+- **MaterialEditor** for your game: `KK_MaterialEditor` or `KKS_MaterialEditor` from [KK_Plugins releases](https://github.com/IllusionMods/KK_Plugins/releases) (usually already installed with HF Patch). Tested with MaterialEditor 3.12 and 5.0 (KK) and 3.1.17 (KKS). The copy slots need MaterialEditor 2.6 (December 2020) or newer.
 - Optional: [ConfigurationManager](https://github.com/BepInEx/BepInEx.ConfigurationManager/releases), to change the settings in the game (F1).
 
 ## Install
@@ -63,15 +63,19 @@ MaterialEditor's **Copy Edits** / **Paste Edits** copy everything you changed on
 
 | Right-click | Menu |
 | --- | --- |
-| **Copy Edits** (or **Copy Material**) | **Put in slot 1 / 2 / 3**. The menu shows how many values it found, how many texture edits it leaves out, and what each slot holds now (a filled slot is replaced). |
-| **Paste Edits** | **Slot 1 / 2 / 3**: pastes that slot onto this material. This also works while MaterialEditor's own clipboard is empty and its Paste Edits is greyed. |
+| **Copy Edits** (or **Copy Material**)<br>MaterialEditor 5: **Copy** (or **Duplicate**) | **Put in slot 1 / 2 / 3**. The menu shows how many values it found, how many texture edits it leaves out, and what each slot holds now (a filled slot is replaced). |
+| **Paste Edits**<br>MaterialEditor 5: **Paste** | **Slot 1 / 2 / 3**: pastes that slot onto this material. This also works while MaterialEditor's own clipboard is empty and its Paste Edits is greyed. |
 
 ![Right-click Copy Edits: put the edits in a slot](docs/images/slots_copy.png)
 
 ![Right-click Paste Edits: paste a slot](docs/images/slots_paste.png)
 
+In MaterialEditor 5, the buttons are called **Copy**, **Paste** and **Duplicate**:
+
+![MaterialEditor 5: right-click Copy](docs/images/slots_me5.png)
+
 - **Copied**: shader, render queue, colors, values and keywords: everything MaterialEditor's Copy Edits copies except textures.
-- **Not copied**: texture edits, that is the image and the offset and scale of MainTex and of every other texture property. The material you paste to keeps its own textures.
+- **Not copied**: texture edits, that is the image and the offset and scale of MainTex and of every other texture property, and cubemaps (MaterialEditor 5). The material you paste to keeps its own textures.
 - As with MaterialEditor's Copy Edits, only what you changed in MaterialEditor is copied, not every value of the material. When a material has no such edits, the menu says so and offers no slot.
 - Pasting is MaterialEditor's own Paste Edits with the slot as its clipboard: the edits are saved in the card or scene as usual, and a property the other material does not have is skipped.
 - A left-click on these buttons works as before. The slots never change MaterialEditor's own clipboard.
@@ -91,9 +95,9 @@ MaterialEditor's **Copy Edits** / **Paste Edits** copy everything you changed on
 ## Compatibility
 
 - The shader list hooks only Unity's `Dropdown.Show`, and acts only on MaterialEditor's shader dropdown (named `ShaderDropdown`, first entry `Reset`). Every other dropdown is left alone.
-- The copy slots add a right-click handler to MaterialEditor's material rows when MaterialEditor shows them, and copy and paste by pressing the row's own Copy Edits / Paste Edits. They look MaterialEditor's members up by name; if a MaterialEditor version does not have them, the slots are not offered and the shader list works as before.
+- The copy slots add a right-click handler to MaterialEditor's material rows when MaterialEditor shows them, and copy and paste by pressing the row's own Copy Edits / Paste Edits. They look MaterialEditor's members up by name; if a MaterialEditor version does not have them, the slots are not offered, the BepInEx log says "copy slots are off", and the shader list works as before.
 - The plugin does not reference MaterialEditor, so a MaterialEditor update does not stop it from loading. MaterialEditor chooses the shader by the entry's name, so leaving entries out or reordering them does not change what is applied. If a future MaterialEditor builds its shader dropdown differently, this plugin does nothing to it.
-- The same DLL runs in KK and KKS. Only MaterialEditor versions in the [tested scope](docs/testing.md) were checked in the game.
+- The same DLL runs in KK and KKS, with MaterialEditor 5 and with the older ones. Only MaterialEditor versions in the [tested scope](docs/testing.md) were checked in the game.
 
 ## Why
 

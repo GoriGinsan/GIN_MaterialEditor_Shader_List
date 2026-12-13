@@ -1,5 +1,29 @@
 # Tested scope
 
+## 1.2.0: MaterialEditor 5.0
+
+Version 1.2.0 was checked in the game with one DLL on MaterialEditor 5.0 (the pre-release of KK_Plugins v271) and again on the MaterialEditor versions of the earlier releases, in the same way as below.
+
+| Game | Where | MaterialEditor | BepInEx | Checks |
+| --- | --- | --- | --- | --- |
+| KK | CharaStudio: shader list, a Studio item and a Studio character | 5.0 | 5.4.23 | 184 passed, 0 failed |
+| KK | CharaStudio: slots between two Studio characters, and between two Studio items | 5.0 | 5.4.23 | 127 passed, 0 failed |
+| KK | Main game character maker: shader list, then the slots from the body to the face | 5.0 | 5.4.23 | 189 passed, 0 failed |
+| KK | CharaStudio, MaterialEditor's dark theme: slots | 5.0 | 5.4.23 | 127 passed, 0 failed |
+| KK | CharaStudio, MaterialEditor's dark theme: shader list of a Studio character | 5.0 | 5.4.23 | 62 passed, 0 failed |
+| KK | CharaStudio: shader list, a Studio item and a Studio character | 3.12 | 5.4.23 | 183 passed, 0 failed |
+| KK | CharaStudio: slots | 3.12 | 5.4.23 | 105 passed, 0 failed |
+| KK | Main game character maker: shader list, then the slots | 3.12 | 5.4.23 | 177 passed, 0 failed |
+| KKS | CharaStudio: shader list, then the slots | 3.1.17 | 5.4.19 | 277 passed, 0 failed |
+
+Checked in addition to the points below:
+
+- Every shader MaterialEditor knows is listed exactly once with **Show hidden shaders**, also after the shader a material uses was hidden and the material went back to it.
+- Hidden shaders are greyed when the list is opened again, in MaterialEditor 5's light and dark themes.
+- MaterialEditor 5: a vector edit is copied and pasted with a slot; a cubemap edit is counted as left out and is not pasted.
+
+Version 1.1.0 on MaterialEditor 5.0, for comparison: the copy slots were off, and the check of **Show hidden shaders** failed.
+
 ## 1.1.0: copy slots
 
 Version 1.1.0 was checked in the game with its DLL in the same way: a test plugin made MaterialEditor edits through MaterialEditor's own API, then right- and left-clicked MaterialEditor's **Copy Edits**, **Copy Material** and **Paste Edits** buttons and the slot menu with pointer events, and read the result back from MaterialEditor and from the material.
@@ -53,7 +77,8 @@ Shaders registered by a mod (15 of them) were used as the ones to hide; Material
 
 ## Not tested
 
-- MaterialEditor versions other than 3.12 (KK) and 3.1.17 (KKS). The current MaterialEditor source builds the shader dropdown the same way (name `ShaderDropdown`, first entry `Reset`, shader chosen by the entry's name). The copy slots also rely on MaterialEditor's `ListEntry.SetItem`, its row button fields and `MaterialEditorPluginBase.CopyData`; without them the slots are not offered.
+- MaterialEditor versions other than 3.12 and 5.0 (KK) and 3.1.17 (KKS). In the public source, every version from 2.6 (KK_Plugins v190) to 4.1 (v273.1) has the members the copy slots need, under the same names as 3.12. Versions before 2.6 do not; the slots are not offered there.
+- MaterialEditor 5.0 in KKS.
 - Copy slots on clothes, hair and accessories (only bodies, a face and Studio items were checked; MaterialEditor's Copy Edits / Paste Edits work the same way for them), and on a Projector material.
 - KKS main game character maker, Koikatsu Party, VR.
 - Other plugins that change MaterialEditor's dropdowns.

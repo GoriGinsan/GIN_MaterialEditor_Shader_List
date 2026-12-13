@@ -14,6 +14,10 @@
 // - Option texts are never changed. MaterialEditor maps the chosen entry back to
 //   a shader by its text (OptionText / OptionIndex), so removing and reordering
 //   entries is safe. Marks (star, cross) are drawn on the shown labels only.
+// - The entries stay MaterialEditor's own objects. MaterialEditor 5 adds one entry
+//   to the dropdown while a row shows a shader that is not listed (such as a hidden
+//   one) and takes it out again by reference; only that entry is added to or
+//   removed from the full list then.
 // - The selected index is recalculated after reordering without raising
 //   onValueChanged, so nothing is applied to any material by this plugin.
 // - Nothing is saved to cards or scenes; the lists live in this plugin's config.
@@ -45,7 +49,7 @@ namespace GIN.MaterialEditorShaderList
     {
         public const string GUID = "local.kkworkshop.0a52b20541f5.gin-me-shader-list";
         public const string PluginName = "GIN MaterialEditor Shader List";
-        public const string Version = "1.1.0";
+        public const string Version = "1.2.0";
 
         internal const string DropdownName = "ShaderDropdown";
         internal const string ResetOption = "Reset";
@@ -67,11 +71,11 @@ namespace GIN.MaterialEditorShaderList
         private static readonly FieldInfo ListField = typeof(Dropdown).GetField("m_Dropdown", BindingFlags.Instance | BindingFlags.NonPublic);
         private static bool _warned;
 
-        // The full list as MaterialEditor made it, and the list this plugin wrote last.
+        // MaterialEditor's full list, and the list this plugin wrote last.
         private class State
         {
-            public List<string> Full;
-            public List<string> Written;
+            public List<Dropdown.OptionData> Full;
+            public List<Dropdown.OptionData> Written;
         }
         private static readonly Dictionary<Dropdown, State> States = new Dictionary<Dropdown, State>();
 
@@ -185,52 +189,73 @@ namespace GIN.MaterialEditorShaderList
             if (ValueField == null) return;
             if (OpenList(dropdown) != null) return; // already open: Show does nothing, and the indices must not move
 
-            List<string> current = Texts(dropdown.options);
+            List<Dropdown.OptionData> current = new List<Dropdown.OptionData>(dropdown.options);
             State state;
-            if (!States.TryGetValue(dropdown, out state) || !SameList(current, state.Written))
+            if (States.TryGetValue(dropdown, out state) && state.Full[0] == current[0])
             {
-                // First time, or MaterialEditor rebuilt the options: take them as the full list.
+                FollowChanges(state, current);
+            }
+            else
+            {
+                // First time, or the options were rebuilt: take them as the full list.
                 state = new State();
-                state.Full = current;
+                state.Full = new List<Dropdown.OptionData>(current);
                 States[dropdown] = state;
                 if (States.Count > 64) ForgetDestroyed();
             }
 
-            string selected = dropdown.captionText != null ? dropdown.captionText.text : null;
-            if (string.IsNullOrEmpty(selected) && dropdown.value >= 0 && dropdown.value < current.Count)
-                selected = current[dropdown.value];
-
-            List<string> wanted = Arrange(state.Full, selected);
+            string selected = SelectedShader(dropdown, current);
+            List<Dropdown.OptionData> wanted = Arrange(state.Full, selected);
             state.Written = wanted;
             if (!SameList(current, wanted))
             {
                 // The options setter rewrites the caption from the old index; MaterialEditor's caption is kept.
                 string caption = dropdown.captionText != null ? dropdown.captionText.text : null;
-                List<Dropdown.OptionData> options = new List<Dropdown.OptionData>(wanted.Count);
-                for (int i = 0; i < wanted.Count; i++) options.Add(new Dropdown.OptionData(wanted[i]));
-                dropdown.options = options;
+                dropdown.options = new List<Dropdown.OptionData>(wanted);
                 if (caption != null) dropdown.captionText.text = caption;
             }
             // MaterialEditor's own rule: the shader's index, or 0 ("Reset") when it is not listed.
-            int index = selected != null ? wanted.IndexOf(selected) : -1;
+            int index = selected != null ? IndexOfText(wanted, selected) : -1;
             ValueField.SetValue(dropdown, index < 0 ? 0 : index);
         }
 
-        private static List<string> Arrange(List<string> full, string selected)
+        // Entries MaterialEditor added or removed since the last time, applied to the full list.
+        private static void FollowChanges(State state, List<Dropdown.OptionData> current)
         {
-            List<string> result = new List<string>(full.Count);
-            if (full.Count == 0) return result;
+            for (int i = 0; i < state.Written.Count; i++)
+                if (!current.Contains(state.Written[i])) state.Full.Remove(state.Written[i]);
+            for (int i = 0; i < current.Count; i++)
+                if (!state.Full.Contains(current[i])) state.Full.Add(current[i]);
+        }
+
+        // The shader of the row. The caption has its name, also when the shader is not in the list; MaterialEditor 5
+        // shortens a long name there ("..."), but always lists the shader and keeps the index on it.
+        private static string SelectedShader(Dropdown dropdown, List<Dropdown.OptionData> current)
+        {
+            string caption = dropdown.captionText != null ? dropdown.captionText.text : null;
+            if (!string.IsNullOrEmpty(caption) && IndexOfText(current, caption) >= 0) return caption;
+            int value = dropdown.value;
+            bool listed = value >= 0 && value < current.Count;
+            if (listed && (value > 0 || string.IsNullOrEmpty(caption))) return current[value].text;
+            return caption;
+        }
+
+        private static List<Dropdown.OptionData> Arrange(List<Dropdown.OptionData> full, string selected)
+        {
+            List<Dropdown.OptionData> result = new List<Dropdown.OptionData>(full.Count);
             result.Add(full[0]); // "Reset" stays first
             bool on = _enabled.Value;
+            HashSet<string> listed = new HashSet<string>();
             for (int pass = 0; pass < 2; pass++)
             {
                 for (int i = 1; i < full.Count; i++)
                 {
-                    string name = full[i];
+                    string name = full[i].text;
+                    if (string.IsNullOrEmpty(name)) continue;
                     bool favorite = on && FavoriteSet.Contains(name);
                     if (favorite != (pass == 0)) continue;
                     if (on && !_showHidden && HiddenSet.Contains(name) && name != selected) continue;
-                    result.Add(name);
+                    if (listed.Add(name)) result.Add(full[i]); // MaterialEditor's extra entry may repeat a hidden shader
                 }
             }
             return result;
@@ -253,16 +278,16 @@ namespace GIN.MaterialEditorShaderList
             Log.LogWarning("Shader dropdown left as it is: " + e);
         }
 
-        private static List<string> Texts(List<Dropdown.OptionData> options)
+        private static int IndexOfText(List<Dropdown.OptionData> options, string text)
         {
-            List<string> texts = new List<string>(options.Count);
-            for (int i = 0; i < options.Count; i++) texts.Add(options[i].text);
-            return texts;
+            for (int i = 0; i < options.Count; i++)
+                if (options[i].text == text) return i;
+            return -1;
         }
 
-        private static bool SameList(List<string> a, List<string> b)
+        private static bool SameList(List<Dropdown.OptionData> a, List<Dropdown.OptionData> b)
         {
-            if (a == null || b == null || a.Count != b.Count) return false;
+            if (a.Count != b.Count) return false;
             for (int i = 0; i < a.Count; i++)
                 if (a[i] != b[i]) return false;
             return true;
@@ -312,6 +337,7 @@ namespace GIN.MaterialEditorShaderList
         private Dropdown _dropdown;
         private GameObject _menu;
         private readonly Dictionary<Text, Color> _labelColors = new Dictionary<Text, Color>();
+        private readonly List<ShaderItemClick> _marked = new List<ShaderItemClick>();
 
         public void Setup(Dropdown dropdown)
         {
@@ -329,8 +355,22 @@ namespace GIN.MaterialEditorShaderList
                 click.Shader = dropdown.options[index].text;
                 click.IsReset = index == 0;
                 click.Label = FindLabel(item, labelName);
-                if (click.Label != null) _labelColors[click.Label] = click.Label.color;
+                if (click.Label == null || click.IsReset) continue;
+                _labelColors[click.Label] = click.Label.color;
+                _marked.Add(click);
                 Mark(click);
+            }
+        }
+
+        // MaterialEditor 5 colors the entries itself after the list is built: take its color as the normal one and mark again.
+        private void LateUpdate()
+        {
+            for (int i = 0; i < _marked.Count; i++)
+            {
+                Text label = _marked[i].Label;
+                if (label == null || label.color == _marked[i].LabelColor) continue;
+                _labelColors[label] = label.color;
+                Mark(_marked[i]);
             }
         }
 
@@ -364,6 +404,7 @@ namespace GIN.MaterialEditorShaderList
             Color color;
             if (_labelColors.TryGetValue(label, out color))
                 label.color = hidden ? color * HiddenTint : color;
+            click.LabelColor = label.color;
         }
 
         public void OpenMenu(ShaderItemClick click, PointerEventData eventData)
@@ -413,6 +454,7 @@ namespace GIN.MaterialEditorShaderList
         public string Shader;
         public bool IsReset;
         public Text Label;
+        public Color LabelColor; // as marked
 
         public void OnPointerClick(PointerEventData eventData)
         {
